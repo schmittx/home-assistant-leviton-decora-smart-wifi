@@ -52,7 +52,6 @@ class LevitonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Leviton Decora Smart Wi-Fi integration."""
 
     VERSION = 2
-    CONNECTION_CLASS = config_entries.CONN_CLASS_CLOUD_POLL
 
     def __init__(self) -> None:
         """Initialize."""
@@ -220,6 +219,7 @@ class LevitonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             self.index = 0
             return await self.async_step_advanced()
 
+        device_names: list[str] = []
         for residence in self.response.residences:
             if residence.id == self.user_input[CONF_RESIDENCES][self.index]:
                 device_names = [
@@ -311,7 +311,7 @@ class LevitonOptionsFlowHandler(config_entries.OptionsFlow):
         self.api = LevitonAPI()
         self.index = 0
         self.response: LevitonData = LevitonData()
-        self.user_input = {}
+        self.user_input: dict[str, Any] = {}
 
     @property
     def data(self) -> MappingProxyType[str, Any]:
@@ -390,6 +390,8 @@ class LevitonOptionsFlowHandler(config_entries.OptionsFlow):
         if self.index == 0:
             self.user_input[CONF_DEVICES] = []
 
+        conf_devices: list[str] = []
+        device_names: list[str] = []
         for residence in self.response.residences:
             if residence.id == self.user_input[CONF_RESIDENCES][self.index]:
                 conf_devices = [
