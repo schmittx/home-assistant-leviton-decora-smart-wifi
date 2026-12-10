@@ -5,12 +5,13 @@ from http import HTTPMethod
 import json
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import requests
 
 from .const import API_ENDPOINT, FIRMWARE_APP_MAP, FirmwareAppID, LoginResult
 from .firmware import Firmware
+from .models import FirmwareData, ResidenceData
 from .residence import Residence
 
 _LOGGER = logging.getLogger(__name__)
@@ -21,22 +22,20 @@ _LOGGER = logging.getLogger(__name__)
 REQUEST_TIMEOUT = (5, 10)
 
 
+type JSONResponse = list[dict[str, Any]] | dict[str, Any] | None
+
+
 class LevitonData:
     """LevitonData."""
 
-    def __init__(self, data: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        residences: list[Residence] | None = None,
+        firmware: dict[str, Firmware] | None = None,
+    ) -> None:
         """Initialize."""
-        self.data = data if data is not None else {}
-
-    @property
-    def firmware(self) -> dict[str, Firmware]:
-        """Firmware."""
-        return self.data.get("firmware", {})
-
-    @property
-    def residences(self) -> list[Residence]:
-        """Residences."""
-        return self.data.get("residences", [])
+        self.residences = residences if residences is not None else []
+        self.firmware = firmware if firmware is not None else {}
 
 
 class LevitonException(Exception):
@@ -86,14 +85,14 @@ class LevitonAPI:
         authorization: str | None = None,
         save_location: str | None = None,
         user_id: str | None = None,
-        credentials: dict | None = None,
+        credentials: dict[str, Any] | None = None,
     ) -> None:
         """Initialize."""
         self.authorization = authorization
         self.save_location = save_location
         self.user_id = user_id
 
-        self.credentials: dict = credentials or {}
+        self.credentials: dict[str, Any] = credentials or {}
         self.is_logging_in: bool = False
         self.data: LevitonData = LevitonData()
         self.session = requests.Session()
@@ -104,9 +103,9 @@ class LevitonAPI:
         self,
         method: HTTPMethod,
         url: str,
-        headers: dict | None = None,
-        **kwargs,
-    ) -> list[dict] | dict[str, Any] | None:
+        headers: dict[str, str] | None = None,
+        **kwargs: Any,
+    ) -> JSONResponse:
         """Call."""
         if headers is None:
             headers = {}
@@ -128,8 +127,7 @@ class LevitonAPI:
                 **kwargs,
             )
 
-        response = self.refresh(send_request)
-        response = self.parse_response(response=response)
+        response = self.parse_response(response=self.refresh(send_request))
         self.save_response(response=response, name=url)
         return response
 
@@ -164,33 +162,22 @@ class LevitonAPI:
                 )
                 self.login_response = response
         except LevitonException as exception:
-            if all(
-                [
-                    exception.status_code == 401,
-                    exception.message == "Login Failed",
-                ]
-            ):
+            if exception.status_code == 401 and exception.message == "Login Failed":
                 return LoginResult.FAILED
-            if all(
-                [
-                    exception.status_code == 403,
-                    exception.message == "Too many failed attempts",
-                ]
+            if (
+                exception.status_code == 403
+                and exception.message == "Too many failed attempts"
             ):
                 return LoginResult.TOO_MANY_ATTEMPTS
-            if all(
-                [
-                    exception.status_code == 406,
-                    exception.message
-                    == "Insufficient Data: Person uses two factor authentication. Requires code.",
-                ]
+            if (
+                exception.status_code == 406
+                and exception.message
+                == "Insufficient Data: Person uses two factor authentication. Requires code."
             ):
                 return LoginResult.CODE_REQUIRED
-            if all(
-                [
-                    exception.status_code == 408,
-                    exception.message == "Error: Invalid code",
-                ]
+            if (
+                exception.status_code == 408
+                and exception.message == "Error: Invalid code"
             ):
                 return LoginResult.CODE_INVALID
             return LoginResult.FAILED
@@ -210,7 +197,7 @@ class LevitonAPI:
         except ValueError:
             return None
 
-    def parse_response(self, response: requests.Response) -> dict[str, Any] | None:
+    def parse_response(self, response: requests.Response) -> JSONResponse:
         """Parse the response."""
         text = self.decode_body(response)
 
@@ -224,9 +211,9 @@ class LevitonAPI:
                 ),
             )
 
-        return text
+        return cast(JSONResponse, text)
 
-    def refresh(self, function: Callable) -> requests.Response:
+    def refresh(self, function: Callable[[], requests.Response]) -> requests.Response:
         """Refresh login authorization, retrying once on a stale connection.
 
         Leviton's REST endpoint silently closes pooled keep-alive
@@ -267,11 +254,8 @@ class LevitonAPI:
             # text never fired and an expired token was reused indefinitely.
             # is_logging_in stops recursion, since login() calls call().
             if response.status_code == 401 and not self.is_logging_in:
-                if not all(
-                    [
-                        self.credentials.get("email"),
-                        self.credentials.get("password"),
-                    ]
+                if not (
+                    self.credentials.get("email") and self.credentials.get("password")
                 ):
                     raise LevitonAuthError
 
@@ -294,9 +278,7 @@ class LevitonAPI:
 
         return response
 
-    def save_response(
-        self, response: dict[str, Any] | None, name: str = "response"
-    ) -> None:
+    def save_response(self, response: JSONResponse, name: str = "response") -> None:
         """Save the response to a file."""
         if self.save_location and response:
             if not Path(self.save_location).is_dir():
@@ -313,15 +295,12 @@ class LevitonAPI:
                     default=lambda o: "not-serializable",
                     sort_keys=True,
                 )
-            file.close()
 
     def update(self, target_residences: list[int] | None = None) -> LevitonData:
         """Update."""
         try:
-            data = {}
-            data["residences"] = self.get_residences(target_residences)
-            data["firmware"] = self.get_firmware(data["residences"])
-            self.data = LevitonData(data)
+            residences = self.get_residences(target_residences)
+            self.data = LevitonData(residences, self.get_firmware(residences))
         except LevitonAuthError:
             # Returning stale data here would hide the failure indefinitely.
             raise
@@ -333,56 +312,51 @@ class LevitonAPI:
         self, target_residences: list[int] | None = None
     ) -> list[Residence]:
         """Get residences."""
-        data = []
+        data: list[Residence] = []
         permissions = self.call(
             method=HTTPMethod.GET,
             url=f"person/{self.user_id}/residentialpermissions",
         )
-        if permissions and isinstance(permissions, list):
-            for permission in permissions:
-                residential_account_id = permission["residentialAccountId"]
-                residences = self.call(
+        if not permissions or not isinstance(permissions, list):
+            return data
+        for permission in permissions:
+            residential_account_id = permission["residentialAccountId"]
+            residences = self.call(
+                method=HTTPMethod.GET,
+                url=f"residentialaccounts/{residential_account_id}/residences",
+            )
+            if not residences or not isinstance(residences, list):
+                continue
+            for residence in residences:
+                if not residence or not isinstance(residence, dict):
+                    continue
+                residence_id = residence["id"]
+                if (
+                    target_residences is not None
+                    and residence_id not in target_residences
+                ):
+                    continue
+                residence["activities"] = self.call(
                     method=HTTPMethod.GET,
-                    url=f"residentialaccounts/{residential_account_id}/residences",
+                    url=f"residences/{residence_id}/residentialactivities",
                 )
-                if residences and isinstance(residences, list):
-                    for residence in residences:
-                        if residence and isinstance(residence, dict):
-                            residence_id = residence["id"]
-                            if any(
-                                [
-                                    target_residences is None,
-                                    target_residences
-                                    and residence_id in target_residences,
-                                ]
-                            ):
-                                residence["activities"] = self.call(
-                                    method=HTTPMethod.GET,
-                                    url=f"residences/{residence_id}/residentialactivities",
-                                )
-                                residence["devices"] = self.call(
-                                    method=HTTPMethod.GET,
-                                    url=f"residences/{residence_id}/iotswitches",
-                                    headers={
-                                        "filter": json.dumps(
-                                            obj={"include": ["iotButtons"]}
-                                        )
-                                    },
-                                )
-                                residence["rooms"] = self.call(
-                                    method=HTTPMethod.GET,
-                                    url=f"residences/{residence_id}/residentialrooms",
-                                    headers={
-                                        "filter": json.dumps(
-                                            obj={"include": ["residentialScenes"]}
-                                        )
-                                    },
-                                )
-                                residence["schedules"] = self.call(
-                                    method=HTTPMethod.GET,
-                                    url=f"residences/{residence_id}/residentialschedules",
-                                )
-                                data.append(Residence(self, residence))
+                residence["devices"] = self.call(
+                    method=HTTPMethod.GET,
+                    url=f"residences/{residence_id}/iotswitches",
+                    headers={"filter": json.dumps(obj={"include": ["iotButtons"]})},
+                )
+                residence["rooms"] = self.call(
+                    method=HTTPMethod.GET,
+                    url=f"residences/{residence_id}/residentialrooms",
+                    headers={
+                        "filter": json.dumps(obj={"include": ["residentialScenes"]})
+                    },
+                )
+                residence["schedules"] = self.call(
+                    method=HTTPMethod.GET,
+                    url=f"residences/{residence_id}/residentialschedules",
+                )
+                data.append(Residence(self, cast(ResidenceData, residence)))
         return data
 
     def get_firmware(self, residences: list[Residence]) -> dict[str, Firmware]:
@@ -390,7 +364,12 @@ class LevitonAPI:
         devices: dict[str, FirmwareAppID] = {}
         for residence in residences:
             for device in residence.devices:
-                if device.model and device.model not in devices:
+                # Models missing from SUPPORTED_DEVICES have no generation.
+                if (
+                    device.model
+                    and device.generation is not None
+                    and device.model not in devices
+                ):
                     devices[device.model] = FIRMWARE_APP_MAP[device.generation]
 
         firmware: dict[str, Firmware] = {}
@@ -409,5 +388,5 @@ class LevitonAPI:
                 },
             )
             if app_firmware and isinstance(app_firmware, list):
-                firmware[model] = Firmware(app_firmware[0])
+                firmware[model] = Firmware(cast(FirmwareData, app_firmware[0]))
         return firmware

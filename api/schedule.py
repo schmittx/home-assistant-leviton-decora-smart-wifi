@@ -1,12 +1,21 @@
 """Leviton API."""
 
 from http import HTTPMethod
+from typing import TYPE_CHECKING
+
+from .models import ScheduleData
+
+if TYPE_CHECKING:
+    from . import LevitonAPI
+    from .residence import Residence
 
 
 class Schedule:
     """Schedule."""
 
-    def __init__(self, api, residence, data) -> None:
+    def __init__(
+        self, api: LevitonAPI, residence: Residence, data: ScheduleData
+    ) -> None:
         """Initialize."""
         self.api = api
         self.residence = residence
@@ -29,8 +38,6 @@ class Schedule:
 
     @enabled.setter
     def enabled(self, value: bool) -> None:
-        if not isinstance(value, bool):
-            return
         self.api.call(
             method=HTTPMethod.PUT,
             url=f"residentialschedules/{self.id}",

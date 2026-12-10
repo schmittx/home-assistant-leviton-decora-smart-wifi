@@ -1,15 +1,15 @@
 """Support for Leviton Decora Smart Wi-Fi scene entities."""
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, override
 
 from homeassistant.components.scene import Scene
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import EntityCategory, EntityDescription
+from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CONF_RESIDENCES, DATA_COORDINATOR, DOMAIN
+from . import LevitonConfigEntry
 from .entity import LevitonEntity
 
 
@@ -20,13 +20,13 @@ class LevitonSceneEntityDescription(EntityDescription):
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: LevitonConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up a Leviton Decora Smart Wi-Fi scene entity based on a config entry."""
-    entry = hass.data[DOMAIN][config_entry.entry_id]
-    conf_residences = entry[CONF_RESIDENCES]
-    coordinator = entry[DATA_COORDINATOR]
+    entry = config_entry.runtime_data
+    conf_residences = entry.residences
+    coordinator = entry.coordinator
     entities: list[LevitonSceneEntity] = []
 
     for residence in coordinator.data.residences:
@@ -56,11 +56,13 @@ class LevitonSceneEntity(Scene, LevitonEntity):
 
     entity_description: LevitonSceneEntityDescription
 
+    @override
     def activate(self, **kwargs: Any) -> None:
         """Activate scene. Try to get entities into requested state."""
         if self.scene is not None:
             self.scene.execute()
 
+    @override
     async def async_activate(self, **kwargs: Any) -> None:
         """Activate scene. Try to get entities into requested state."""
         await super().async_activate()

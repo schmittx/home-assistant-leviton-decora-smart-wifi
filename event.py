@@ -1,18 +1,17 @@
 """Support for Leviton Decora Smart Wi-Fi event entities."""
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, override
 
 from homeassistant.components.event import (
     EventDeviceClass,
     EventEntity,
     EventEntityDescription,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CONF_DEVICES, CONF_RESIDENCES, DATA_COORDINATOR, DOMAIN
+from . import LevitonConfigEntry
 from .entity import LevitonEntity
 
 EVENT_TYPE_PRESS = "press"
@@ -25,20 +24,16 @@ class LevitonEventEntityDescription(EventEntityDescription):
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: LevitonConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up event entities for each configured controller button."""
-    entry_data = hass.data[DOMAIN][config_entry.entry_id]
-    coordinator = entry_data[DATA_COORDINATOR]
-    conf_residences = entry_data[CONF_RESIDENCES]
-    conf_devices = entry_data[CONF_DEVICES]
+    entry_data = config_entry.runtime_data
+    coordinator = entry_data.coordinator
+    conf_residences = entry_data.residences
+    conf_devices = entry_data.devices
 
     entities: list[LevitonButtonEvent] = []
-    if coordinator.data is None:
-        async_add_entities(entities)
-        return
-
     for residence in coordinator.data.residences:
         if residence.id in conf_residences:
             for device in residence.devices:
@@ -70,6 +65,7 @@ class LevitonButtonEvent(LevitonEntity, EventEntity):
     entity_description: LevitonEventEntityDescription
 
     @callback
+    @override
     def handle_notification(self, notification: dict[str, Any]) -> None:
         """Fire ``press`` when the cloud reports our button was pressed.
 

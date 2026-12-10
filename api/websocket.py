@@ -55,7 +55,7 @@ class LevitonWebSocket:
         self._on_notification = on_notification
         self._subscriptions: list[tuple[str, int]] = []
         self._ws: aiohttp.ClientWebSocketResponse | None = None
-        self._task: asyncio.Task | None = None
+        self._task: asyncio.Task[None] | None = None
         self._stop = asyncio.Event()
         self._ready = asyncio.Event()
 

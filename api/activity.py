@@ -1,12 +1,21 @@
 """Leviton API."""
 
 from http import HTTPMethod
+from typing import TYPE_CHECKING
+
+from .models import ActivityData
+
+if TYPE_CHECKING:
+    from . import LevitonAPI
+    from .residence import Residence
 
 
 class Activity:
     """Activity."""
 
-    def __init__(self, api, residence, data) -> None:
+    def __init__(
+        self, api: LevitonAPI, residence: Residence, data: ActivityData
+    ) -> None:
         """Initialize."""
         self.api = api
         self.residence = residence

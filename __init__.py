@@ -1,8 +1,10 @@
 """The Leviton Decora Smart Wi-Fi integration."""
 
 from asyncio import timeout
+from dataclasses import dataclass
 from datetime import timedelta
 import logging
+from typing import Any, cast, override
 
 import requests
 
@@ -25,6 +27,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import LevitonAPI, LevitonAuthError, LevitonData, LevitonException
+from .api.models import DeviceData
 from .api.websocket import LevitonWebSocket
 from .config_flow import LevitonConfigFlow
 from .const import (
@@ -34,16 +37,11 @@ from .const import (
     CONF_SAVE_RESPONSES,
     CONF_TIMEOUT,
     CONFIGURATION_URL,
-    DATA_API,
-    DATA_COORDINATOR,
-    DATA_WEBSOCKET,
     DEFAULT_SAVE_LOCATION,
     DEFAULT_SAVE_RESPONSES,
     DEVICE_INFO_MANUFACTURER,
     DEVICE_INFO_MODEL_RESIDENCE,
-    DOMAIN,
     EVENT_NOTIFICATION,
-    UNDO_UPDATE_LISTENER,
     UPDATE_NOTIFICATION,
     ScanInterval,
     Timeout,
@@ -73,9 +71,24 @@ _LOGGER = logging.getLogger(__name__)
 MAX_TOLERATED_UPDATE_FAILURES = 2
 
 
+@dataclass
+class LevitonRuntimeData:
+    """Runtime data for a Leviton Decora Smart Wi-Fi config entry."""
+
+    api: LevitonAPI
+    coordinator: LevitonDataUpdateCoordinator
+    residences: list[int]
+    devices: list[int]
+    websocket: LevitonWebSocket | None = None
+
+
+type LevitonConfigEntry = ConfigEntry[LevitonRuntimeData]
+
+
 class LevitonDataUpdateCoordinator(DataUpdateCoordinator[LevitonData]):
     """Class to manage fetching data from single endpoint."""
 
+    @override
     async def _async_update_data(self) -> LevitonData:
         """Fetch the latest data from the source."""
         if self.update_method is None:
@@ -116,7 +129,9 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) ->
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
+async def async_setup_entry(
+    hass: HomeAssistant, config_entry: LevitonConfigEntry
+) -> bool:
     """Set up a config entry."""
     data = config_entry.data
     options = config_entry.options
@@ -245,14 +260,15 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
                 name=residence.name,
             )
 
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN][config_entry.entry_id] = {
-        CONF_RESIDENCES: conf_residences,
-        CONF_DEVICES: conf_devices,
-        DATA_API: api,
-        DATA_COORDINATOR: coordinator,
-        UNDO_UPDATE_LISTENER: config_entry.add_update_listener(async_update_listener),
-    }
+    config_entry.runtime_data = LevitonRuntimeData(
+        api=api,
+        coordinator=coordinator,
+        residences=conf_residences,
+        devices=conf_devices,
+    )
+    config_entry.async_on_unload(
+        config_entry.add_update_listener(async_update_listener)
+    )
 
     websocket = await _async_start_websocket(
         hass,
@@ -262,8 +278,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
         conf_residences,
         conf_devices,
     )
-    if websocket is not None:
-        hass.data[DOMAIN][config_entry.entry_id][DATA_WEBSOCKET] = websocket
+    config_entry.runtime_data.websocket = websocket
 
     await hass.config_entries.async_forward_entry_setups(config_entry, PLATFORMS)
 
@@ -294,7 +309,7 @@ async def _async_start_websocket(
         return None
 
     @callback
-    def token_provider() -> dict | None:
+    def token_provider() -> dict[str, Any] | None:
         # Prefer the login response from the running session. The copy stored
         # in the config entry is never rewritten after a re-login, so it goes
         # stale and the WebSocket keeps authenticating with a dead token.
@@ -317,7 +332,7 @@ async def _async_start_websocket(
         return {"id": current, "userId": uid}
 
     @callback
-    def on_notification(notification: dict) -> None:
+    def on_notification(notification: dict[str, Any]) -> None:
         if model_id := notification.get("modelId"):
             for residence in coordinator.data.residences:
                 if residence.id in conf_residences:
@@ -325,11 +340,14 @@ async def _async_start_websocket(
                         if device.id in conf_devices and device.id == model_id:
                             data = notification.get("data", {})
                             device.data.update(
-                                {
-                                    key: value
-                                    for key, value in data.items()
-                                    if key in device.data
-                                }
+                                cast(
+                                    DeviceData,
+                                    {
+                                        key: value
+                                        for key, value in data.items()
+                                        if key in device.data
+                                    },
+                                )
                             )
             hass.bus.async_fire(EVENT_NOTIFICATION, notification)
             async_dispatcher_send(
@@ -376,22 +394,22 @@ def _collect_subscriptions(
     return subscriptions
 
 
-async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
+async def async_unload_entry(
+    hass: HomeAssistant, config_entry: LevitonConfigEntry
+) -> bool:
     """Unload a config entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(
         entry=config_entry,
         platforms=PLATFORMS,
     )
-    if unload_ok:
-        entry_data = hass.data[DOMAIN][config_entry.entry_id]
-        entry_data[UNDO_UPDATE_LISTENER]()
-        if websocket := entry_data.get(DATA_WEBSOCKET):
-            await websocket.stop()
-        hass.data[DOMAIN].pop(config_entry.entry_id)
+    if unload_ok and (websocket := config_entry.runtime_data.websocket):
+        await websocket.stop()
 
     return unload_ok
 
 
-async def async_update_listener(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
+async def async_update_listener(
+    hass: HomeAssistant, config_entry: LevitonConfigEntry
+) -> None:
     """Handle options update."""
     await hass.config_entries.async_reload(config_entry.entry_id)

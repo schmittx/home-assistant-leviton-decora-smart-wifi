@@ -3,7 +3,7 @@
 from http import HTTPMethod
 import io
 import logging
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import pyqrcode
 
@@ -42,7 +42,12 @@ from .const import (
     StatusLEDMode,
     TimePeriod,
 )
+from .models import DeviceData
 from .util import version_tuple
+
+if TYPE_CHECKING:
+    from . import LevitonAPI
+    from .residence import Residence
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,11 +55,11 @@ _LOGGER = logging.getLogger(__name__)
 class Device:
     """Device."""
 
-    def __init__(self, api, residence, data) -> None:
+    def __init__(self, api: LevitonAPI, residence: Residence, data: DeviceData) -> None:
         """Initialize."""
         self.api = api
         self.residence = residence
-        self.data: dict[str, Any] = data
+        self.data = data
 
     @property
     def name(self) -> str | None:
@@ -68,8 +73,6 @@ class Device:
 
     @power.setter
     def power(self, value: Literal[Power.OFF, Power.ON]) -> None:
-        if value not in (Power.OFF, Power.ON):
-            return
         self.api.call(
             method=HTTPMethod.PUT,
             url=f"residences/{self.residence.id}/iotswitches/{self.id}",
@@ -96,8 +99,6 @@ class Device:
 
     @brightness.setter
     def brightness(self, value: int) -> None:
-        if not isinstance(value, int):
-            return
         self.api.call(
             method=HTTPMethod.PUT,
             url=f"residences/{self.residence.id}/iotswitches/{self.id}",
@@ -139,23 +140,11 @@ class Device:
 
     @min_level.setter
     def min_level(self, value: int) -> None:
-        if any(
-            [
-                all(
-                    [
-                        self.is_fan,
-                        value < Level.MINIMUM_FAN,
-                    ]
-                ),
-                all(
-                    [
-                        self.is_light,
-                        value < Level.MINIMUM_LIGHT,
-                    ]
-                ),
-                value > Level.MAXIMUM,
-                not self.can_set_level,
-            ]
+        if (
+            (self.is_fan and value < Level.MINIMUM_FAN)
+            or (self.is_light and value < Level.MINIMUM_LIGHT)
+            or value > Level.MAXIMUM
+            or not self.can_set_level
         ):
             return
         self.api.call(
@@ -171,23 +160,11 @@ class Device:
 
     @max_level.setter
     def max_level(self, value: int) -> None:
-        if any(
-            [
-                all(
-                    [
-                        self.is_fan,
-                        value < Level.MINIMUM_FAN,
-                    ]
-                ),
-                all(
-                    [
-                        self.is_light,
-                        value < Level.MINIMUM_LIGHT,
-                    ]
-                ),
-                value > Level.MAXIMUM,
-                not self.can_set_level,
-            ]
+        if (
+            (self.is_fan and value < Level.MINIMUM_FAN)
+            or (self.is_light and value < Level.MINIMUM_LIGHT)
+            or value > Level.MAXIMUM
+            or not self.can_set_level
         ):
             return
         self.api.call(
@@ -276,8 +253,6 @@ class Device:
 
     @random_enabled.setter
     def random_enabled(self, value: bool) -> None:
-        if not isinstance(value, bool):
-            return
         self.api.call(
             method=HTTPMethod.PUT,
             url=f"residences/{self.residence.id}/iotswitches/{self.id}",
@@ -296,11 +271,6 @@ class Device:
             return STATUS_LED_MODE_MAP.get(self.status_led, StatusLEDMode.UNKNOWN)
         return StatusLEDMode.UNKNOWN
 
-    @property
-    def status_led_behavior_options(self) -> list[str]:
-        """Status LED behavior options."""
-        return list(STATUS_LED_MODE_MAP.values())
-
     @status_led_behavior.setter
     def status_led_behavior(self, value: str) -> None:
         if value not in self.status_led_behavior_options:
@@ -316,18 +286,18 @@ class Device:
         )
 
     @property
+    def status_led_behavior_options(self) -> list[str]:
+        """Status LED behavior options."""
+        return list(STATUS_LED_MODE_MAP.values())
+
+    @property
     def status_led_enabled(self) -> bool:
         """Status LED enabled."""
         return bool(self.status_led == StatusLED.ENABLED)
 
     @status_led_enabled.setter
     def status_led_enabled(self, value: bool) -> None:
-        if any(
-            [
-                not isinstance(value, bool),
-                not self.is_controller,
-            ]
-        ):
+        if not isinstance(value, bool) or not self.is_controller:
             return
         self.api.call(
             method=HTTPMethod.PUT,
@@ -347,19 +317,9 @@ class Device:
             return DIM_LED_MAP.get(self.dim_led, TimePeriod.UNKNOWN)
         return TimePeriod.UNKNOWN
 
-    @property
-    def led_bar_behavior_options(self) -> list[str]:
-        """LED bar behavior options."""
-        return list(DIM_LED_MAP.values())
-
     @led_bar_behavior.setter
     def led_bar_behavior(self, value: str) -> None:
-        if any(
-            [
-                value not in self.led_bar_behavior_options,
-                not self.can_set_level,
-            ]
-        ):
+        if value not in self.led_bar_behavior_options or not self.can_set_level:
             return
         self.api.call(
             method=HTTPMethod.PUT,
@@ -370,6 +330,11 @@ class Device:
                 ]
             },
         )
+
+    @property
+    def led_bar_behavior_options(self) -> list[str]:
+        """LED bar behavior options."""
+        return list(DIM_LED_MAP.values())
 
     @property
     def load_type(self) -> int | None:
@@ -383,6 +348,21 @@ class Device:
             return LOAD_TYPE_MAP.get(self.load_type, LoadType.UNKNOWN)
         return LoadType.UNKNOWN
 
+    @bulb_type.setter
+    def bulb_type(self, value: LoadType) -> None:
+        if (
+            value not in self.bulb_type_options
+            or not self.can_set_level
+            or not self.is_light
+        ):
+            return
+        json_value = list(LOAD_TYPE_MAP.keys())[self.bulb_type_options.index(value)]
+        self.api.call(
+            method=HTTPMethod.PUT,
+            url=f"residences/{self.residence.id}/iotswitches/{self.id}",
+            json={"loadType": json_value},
+        )
+
     @property
     def bulb_type_options(self) -> list[LoadType]:
         """Bulb type options."""
@@ -392,23 +372,6 @@ class Device:
         else:
             options.remove(LoadType.ELV)
         return options
-
-    @bulb_type.setter
-    def bulb_type(self, value: LoadType) -> None:
-        if any(
-            [
-                value not in self.bulb_type_options,
-                not self.can_set_level,
-                not self.is_light,
-            ]
-        ):
-            return
-        json_value = list(LOAD_TYPE_MAP.keys())[self.bulb_type_options.index(value)]
-        self.api.call(
-            method=HTTPMethod.PUT,
-            url=f"residences/{self.residence.id}/iotswitches/{self.id}",
-            json={"loadType": json_value},
-        )
 
     @property
     def fade_off_time(self) -> int | None:
@@ -427,26 +390,12 @@ class Device:
             return FADE_ON_OFF_RATE_MAP.get(self.fade_off_time, TimePeriod.UNKNOWN)
         return TimePeriod.UNKNOWN
 
-    @property
-    def fade_on_rate(self) -> str | None:
-        """Fade on rate."""
-        if self.fade_on_time is not None:
-            return FADE_ON_OFF_RATE_MAP.get(self.fade_on_time, TimePeriod.UNKNOWN)
-        return TimePeriod.UNKNOWN
-
-    @property
-    def fade_on_off_rate_options(self) -> list[str]:
-        """Fade on off rate options."""
-        return list(FADE_ON_OFF_RATE_MAP.values())
-
     @fade_off_rate.setter
     def fade_off_rate(self, value: str) -> None:
-        if any(
-            [
-                value not in self.fade_on_off_rate_options,
-                not self.can_set_level,
-                not self.is_light,
-            ]
+        if (
+            value not in self.fade_on_off_rate_options
+            or not self.can_set_level
+            or not self.is_light
         ):
             return
         self.api.call(
@@ -459,14 +408,19 @@ class Device:
             },
         )
 
+    @property
+    def fade_on_rate(self) -> str | None:
+        """Fade on rate."""
+        if self.fade_on_time is not None:
+            return FADE_ON_OFF_RATE_MAP.get(self.fade_on_time, TimePeriod.UNKNOWN)
+        return TimePeriod.UNKNOWN
+
     @fade_on_rate.setter
     def fade_on_rate(self, value: str) -> None:
-        if any(
-            [
-                value not in self.fade_on_off_rate_options,
-                not self.can_set_level,
-                not self.is_light,
-            ]
+        if (
+            value not in self.fade_on_off_rate_options
+            or not self.can_set_level
+            or not self.is_light
         ):
             return
         self.api.call(
@@ -480,23 +434,18 @@ class Device:
         )
 
     @property
+    def fade_on_off_rate_options(self) -> list[str]:
+        """Fade on off rate options."""
+        return list(FADE_ON_OFF_RATE_MAP.values())
+
+    @property
     def preset_level(self) -> int | None:
         """Preset level."""
         return self.data.get("presetLevel")
 
     @preset_level.setter
     def preset_level(self, value: int) -> None:
-        if any(
-            [
-                not self.can_set_level,
-                all(
-                    [
-                        not self.is_fan,
-                        not self.is_light,
-                    ]
-                ),
-            ]
-        ):
+        if not self.can_set_level or (not self.is_fan and not self.is_light):
             _LOGGER.debug("[%s] Unable to set preset level", self.name)
             return
         _LOGGER.debug("[%s] Setting preset level to: %s%%", self.name, int(value))
@@ -526,19 +475,9 @@ class Device:
             return AUTO_SHUTOFF_MAP[self.auto_off_time]
         return None
 
-    @property
-    def auto_shutoff_options(self) -> list[str]:
-        """Auto shutoff options."""
-        return list(AUTO_SHUTOFF_MAP.values())
-
     @auto_shutoff.setter
     def auto_shutoff(self, value: str) -> None:
-        if any(
-            [
-                value not in self.auto_shutoff_options,
-                self.has_motion_sensor,
-            ]
-        ):
+        if value not in self.auto_shutoff_options or self.has_motion_sensor:
             return
         self.api.call(
             method=HTTPMethod.PUT,
@@ -549,6 +488,11 @@ class Device:
                 ]
             },
         )
+
+    @property
+    def auto_shutoff_options(self) -> list[str]:
+        """Auto shutoff options."""
+        return list(AUTO_SHUTOFF_MAP.values())
 
     @property
     def ota_status(self) -> int | None:
@@ -593,19 +537,12 @@ class Device:
             return CONTROL_TIMING_MAP.get(self.triac_off, ControlTiming.UNKNOWN)
         return ControlTiming.UNKNOWN
 
-    @property
-    def control_timing_options(self) -> list[str]:
-        """Control timing options."""
-        return list(CONTROL_TIMING_MAP.values())
-
     @control_timing.setter
     def control_timing(self, value: str) -> None:
-        if any(
-            [
-                value not in self.control_timing_options,
-                not self.can_set_level,
-                not self.is_light,
-            ]
+        if (
+            value not in self.control_timing_options
+            or not self.can_set_level
+            or not self.is_light
         ):
             return
         self.api.call(
@@ -619,22 +556,18 @@ class Device:
         )
 
     @property
+    def control_timing_options(self) -> list[str]:
+        """Control timing options."""
+        return list(CONTROL_TIMING_MAP.values())
+
+    @property
     def night_preset_level(self) -> int | None:
         """Night preset level."""
         return self.data.get("motionNightLevel")
 
     @night_preset_level.setter
     def night_preset_level(self, value: int) -> None:
-        if any(
-            [
-                not self.can_set_level,
-                all(
-                    [
-                        not self.is_light,
-                    ]
-                ),
-            ]
-        ):
+        if not self.can_set_level or not self.is_light:
             _LOGGER.debug("[%s] Unable to set night preset level", self.name)
             return
         _LOGGER.debug("[%s] Setting night preset level to: %s%%", self.name, int(value))
@@ -652,19 +585,9 @@ class Device:
             return MOTION_NIGHT_MODE_MAP.get(value, MotionNightMode.UNKNOWN)
         return MotionNightMode.UNKNOWN
 
-    @property
-    def motion_night_mode_options(self) -> list[str]:
-        """Motion night mode options."""
-        return list(MOTION_NIGHT_MODE_MAP.values())
-
     @motion_night_mode.setter
     def motion_night_mode(self, value: str) -> None:
-        if any(
-            [
-                value not in self.motion_night_mode_options,
-                not self.has_motion_sensor,
-            ]
-        ):
+        if value not in self.motion_night_mode_options or not self.has_motion_sensor:
             return
         self.api.call(
             method=HTTPMethod.PUT,
@@ -675,6 +598,11 @@ class Device:
                 ]
             },
         )
+
+    @property
+    def motion_night_mode_options(self) -> list[str]:
+        """Motion night mode options."""
+        return list(MOTION_NIGHT_MODE_MAP.values())
 
     @property
     def light_enable(self) -> bool | None:
@@ -688,12 +616,7 @@ class Device:
 
     @light_sensor_enabled.setter
     def light_sensor_enabled(self, value: bool) -> None:
-        if any(
-            [
-                not isinstance(value, bool),
-                not self.has_light_sensor,
-            ]
-        ):
+        if not isinstance(value, bool) or not self.has_light_sensor:
             return
         self.api.call(
             method=HTTPMethod.PUT,
@@ -713,12 +636,7 @@ class Device:
 
     @motion_detection_enabled.setter
     def motion_detection_enabled(self, value: bool) -> None:
-        if any(
-            [
-                not isinstance(value, bool),
-                not self.has_motion_sensor,
-            ]
-        ):
+        if not isinstance(value, bool) or not self.has_motion_sensor:
             return
         self.api.call(
             method=HTTPMethod.PUT,
@@ -733,12 +651,7 @@ class Device:
 
     @motion_led_feedback_enabled.setter
     def motion_led_feedback_enabled(self, value: bool) -> None:
-        if any(
-            [
-                not isinstance(value, bool),
-                not self.has_motion_sensor,
-            ]
-        ):
+        if not isinstance(value, bool) or not self.has_motion_sensor:
             return
         self.api.call(
             method=HTTPMethod.PUT,
@@ -754,19 +667,9 @@ class Device:
             return MOTION_MODE_MAP.get(value, MotionMode.UNKNOWN)
         return MotionMode.UNKNOWN
 
-    @property
-    def motion_mode_options(self) -> list[str]:
-        """Motion mode options."""
-        return list(MOTION_MODE_MAP.values())
-
     @motion_mode.setter
     def motion_mode(self, value: str) -> None:
-        if any(
-            [
-                value not in self.motion_mode_options,
-                not self.has_motion_sensor,
-            ]
-        ):
+        if value not in self.motion_mode_options or not self.has_motion_sensor:
             return
         self.api.call(
             method=HTTPMethod.PUT,
@@ -779,6 +682,11 @@ class Device:
         )
 
     @property
+    def motion_mode_options(self) -> list[str]:
+        """Motion mode options."""
+        return list(MOTION_MODE_MAP.values())
+
+    @property
     def motion_timeout(self) -> str | None:
         """Motion timeout."""
         value = self.data.get("motionTimeout")
@@ -786,19 +694,9 @@ class Device:
             return MOTION_TIMEOUT_MAP.get(value, TimePeriod.UNKNOWN)
         return TimePeriod.UNKNOWN
 
-    @property
-    def motion_timeout_options(self) -> list[str]:
-        """Motion timeout options."""
-        return list(MOTION_TIMEOUT_MAP.values())
-
     @motion_timeout.setter
     def motion_timeout(self, value: str) -> None:
-        if any(
-            [
-                value not in self.motion_timeout_options,
-                not self.has_motion_sensor,
-            ]
-        ):
+        if value not in self.motion_timeout_options or not self.has_motion_sensor:
             return
         self.api.call(
             method=HTTPMethod.PUT,
@@ -809,6 +707,11 @@ class Device:
                 ]
             },
         )
+
+    @property
+    def motion_timeout_options(self) -> list[str]:
+        """Motion timeout options."""
+        return list(MOTION_TIMEOUT_MAP.values())
 
     @property
     def motion_occupied(self) -> bool | None:
@@ -831,21 +734,11 @@ class Device:
             return MOTION_SNOOZE_MAP.get(time, MotionSnooze.UNKNOWN)
         return MotionSnooze.UNKNOWN
 
-    @property
-    def motion_snooze_options(self) -> list[str]:
-        """Motion snooze options."""
-        return list(MOTION_SNOOZE_MAP.values())
-
     @motion_snooze.setter
     def motion_snooze(self, value: str) -> None:
-        if any(
-            [
-                value not in self.motion_snooze_options,
-                not self.has_motion_sensor,
-            ]
-        ):
+        if value not in self.motion_snooze_options or not self.has_motion_sensor:
             return
-        json = {"motionDisable": False}
+        json: dict[str, Any] = {"motionDisable": False}
         if json_value := list(MOTION_SNOOZE_MAP.keys())[
             self.motion_snooze_options.index(value)
         ]:
@@ -855,6 +748,11 @@ class Device:
             url=f"residences/{self.residence.id}/iotswitches/{self.id}",
             json=json,
         )
+
+    @property
+    def motion_snooze_options(self) -> list[str]:
+        """Motion snooze options."""
+        return list(MOTION_SNOOZE_MAP.values())
 
     @property
     def motion_ambient_threshold(self) -> int | None:
@@ -914,12 +812,7 @@ class Device:
 
     @buzzer_enabled.setter
     def buzzer_enabled(self, value: bool) -> None:
-        if any(
-            [
-                not isinstance(value, bool),
-                not self.is_gfci,
-            ]
-        ):
+        if not isinstance(value, bool) or not self.is_gfci:
             return
         self.api.call(
             method=HTTPMethod.PUT,
@@ -950,19 +843,9 @@ class Device:
             return DimmingMode.REVERSE if value else DimmingMode.FORWARD
         return DimmingMode.UNKNOWN
 
-    @property
-    def dimming_mode_options(self) -> list[str]:
-        """Dimming mode options."""
-        return [DimmingMode.FORWARD, DimmingMode.REVERSE]
-
     @dimming_mode.setter
     def dimming_mode(self, value: str) -> None:
-        if any(
-            [
-                value not in self.dimming_mode_options,
-                not self.is_elv_capable,
-            ]
-        ):
+        if value not in self.dimming_mode_options or not self.is_elv_capable:
             return
         self.api.call(
             method=HTTPMethod.PUT,
@@ -971,14 +854,17 @@ class Device:
         )
 
     @property
+    def dimming_mode_options(self) -> list[str]:
+        """Dimming mode options."""
+        return [DimmingMode.FORWARD, DimmingMode.REVERSE]
+
+    @property
     def smart_bulb_mode_enabled(self) -> bool | None:
         """Smart bulb mode enabled."""
         return self.data.get("smartBulbModeEnabled")
 
     @smart_bulb_mode_enabled.setter
     def smart_bulb_mode_enabled(self, value: bool) -> None:
-        if not isinstance(value, bool):
-            return
         self.api.call(
             method=HTTPMethod.PUT,
             url=f"residences/{self.residence.id}/iotswitches/{self.id}",
@@ -1033,17 +919,14 @@ class Device:
     @property
     def generation(self) -> DeviceGeneration | None:
         """Generation."""
+        if self.model is None:
+            return None
         return SUPPORTED_DEVICES_GENERATION_MAP.get(self.model)
 
     @property
     def has_led_bar(self) -> bool:
         """Has LED bar."""
-        return all(
-            [
-                self.can_set_level,
-                self.model != "D23LP",
-            ]
-        )
+        return bool(self.can_set_level and self.model != "D23LP")
 
     @property
     def has_light_sensor(self) -> bool:
@@ -1073,20 +956,18 @@ class Device:
     @property
     def is_smart_bulb_mode_capable(self) -> bool:
         """Is smart bulb mode capable."""
-        return all(
-            [
-                self.version and version_tuple(self.version) >= version_tuple("1.6.9"),
-                self.model
-                in [
-                    "D215S",
-                    "D2SCS",
-                    "D26HD",
-                    "D2710",
-                    "D2MSD",
-                    "D2ELV",
-                    "D315S",
-                    "D36HD",
-                ],
+        return bool(
+            (self.version and version_tuple(self.version) >= version_tuple("1.6.9"))
+            and self.model
+            in [
+                "D215S",
+                "D2SCS",
+                "D26HD",
+                "D2710",
+                "D2MSD",
+                "D2ELV",
+                "D315S",
+                "D36HD",
             ]
         )
 

@@ -1,19 +1,23 @@
 """Leviton API."""
 
 from http import HTTPMethod
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from .activity import Activity
 from .const import HOME_AWAY_ACTIVITY_DISABLED, STATUS_MAP, Status
 from .device import Device
+from .models import ResidenceData
 from .room import Room
 from .schedule import Schedule
+
+if TYPE_CHECKING:
+    from . import LevitonAPI
 
 
 class Residence:
     """Residence."""
 
-    def __init__(self, api, data) -> None:
+    def __init__(self, api: LevitonAPI, data: ResidenceData) -> None:
         """Initialize."""
         self.api = api
         self.data = data
@@ -39,11 +43,6 @@ class Residence:
             return STATUS_MAP.get(self._status, Status.UNKNOWN)
         return Status.UNKNOWN
 
-    @property
-    def status_options(self) -> list[str]:
-        """Status options."""
-        return list(STATUS_MAP.values())
-
     @status.setter
     def status(self, value: Literal[Status.AWAY, Status.HOME]) -> None:
         if value not in STATUS_MAP.values():
@@ -56,9 +55,14 @@ class Residence:
         )
 
     @property
+    def status_options(self) -> list[str]:
+        """Status options."""
+        return list(STATUS_MAP.values())
+
+    @property
     def is_away(self) -> bool:
         """Is away."""
-        return bool(self.status == Status.HOME)
+        return bool(self.status == Status.AWAY)
 
     @property
     def is_home(self) -> bool:
@@ -80,8 +84,6 @@ class Residence:
 
     @auto_update_enabled.setter
     def auto_update_enabled(self, value: bool) -> None:
-        if not isinstance(value, bool):
-            return
         self.api.call(
             method=HTTPMethod.PUT,
             url=f"residences/{self.id}",
@@ -95,8 +97,6 @@ class Residence:
 
     @random_enabled.setter
     def random_enabled(self, value: bool) -> None:
-        if not isinstance(value, bool):
-            return
         self.api.call(
             method=HTTPMethod.PUT,
             url=f"residences/{self.id}",
@@ -190,8 +190,6 @@ class Residence:
 
     @home_activity_enabled.setter
     def home_activity_enabled(self, value: bool) -> None:
-        if not isinstance(value, bool):
-            return
         self.api.call(
             method=HTTPMethod.PUT,
             url=f"residences/{self.id}",
@@ -205,8 +203,6 @@ class Residence:
 
     @away_activity_enabled.setter
     def away_activity_enabled(self, value: bool) -> None:
-        if not isinstance(value, bool):
-            return
         self.api.call(
             method=HTTPMethod.PUT,
             url=f"residences/{self.id}",
@@ -221,7 +217,6 @@ class Residence:
     @property
     def home_away_activity_options(self) -> list[str | None]:
         """Home away activity options."""
-        ###        return [HOME_AWAY_ACTIVITY_DISABLED] + list(self.home_away_activity_map.keys())
         return [HOME_AWAY_ACTIVITY_DISABLED, *list(self.home_away_activity_map.keys())]
 
     @property

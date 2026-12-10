@@ -2,19 +2,18 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, override
 
 from homeassistant.components.button import (
     ButtonDeviceClass,
     ButtonEntity,
     ButtonEntityDescription,
 )
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CONF_DEVICES, CONF_RESIDENCES, DATA_COORDINATOR, DOMAIN
+from . import LevitonConfigEntry
 from .entity import LevitonEntity
 
 
@@ -45,14 +44,14 @@ BUTTON_DESCRIPTIONS: list[LevitonButtonEntityDescription] = [
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: LevitonConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up a Leviton Decora Smart Wi-Fi button entity based on a config entry."""
-    entry = hass.data[DOMAIN][config_entry.entry_id]
-    conf_residences = entry[CONF_RESIDENCES]
-    conf_devices = entry[CONF_DEVICES]
-    coordinator = entry[DATA_COORDINATOR]
+    entry = config_entry.runtime_data
+    conf_residences = entry.residences
+    conf_devices = entry.devices
+    coordinator = entry.coordinator
     entities: list[LevitonButtonEntity] = []
 
     for residence in coordinator.data.residences:
@@ -96,11 +95,9 @@ async def async_setup_entry(
                             entity_description=description,
                         )
                         for description in BUTTON_DESCRIPTIONS
-                        if all(
-                            [
-                                hasattr(device, description.key),
-                                description.is_supported(device),
-                            ]
+                        if (
+                            hasattr(device, description.key)
+                            and description.is_supported(device)
                         )
                     )
 
@@ -112,6 +109,7 @@ class LevitonButtonEntity(ButtonEntity, LevitonEntity):
 
     entity_description: LevitonButtonEntityDescription
 
+    @override
     def press(self) -> None:
         """Press the button."""
         if self.activity is not None:
@@ -121,6 +119,7 @@ class LevitonButtonEntity(ButtonEntity, LevitonEntity):
         else:
             getattr(self.device, self.entity_description.key)()
 
+    @override
     async def async_press(self) -> None:
         """Press the button."""
         await super().async_press()

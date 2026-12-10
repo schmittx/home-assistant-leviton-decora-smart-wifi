@@ -2,21 +2,19 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast, override
 
 from homeassistant.components.number import (
     NumberDeviceClass,
     NumberEntity,
     NumberEntityDescription,
 )
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE
+from homeassistant.const import PERCENTAGE, EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from . import LevitonConfigEntry
 from .api.const import Level
-from .const import CONF_DEVICES, CONF_RESIDENCES, DATA_COORDINATOR, DOMAIN
 from .entity import LevitonEntity
 
 
@@ -77,14 +75,14 @@ NUMBER_DESCRIPTIONS: list[LevitonNumberEntityDescription] = [
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: LevitonConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up a Leviton Decora Smart Wi-Fi number entity based on a config entry."""
-    entry = hass.data[DOMAIN][config_entry.entry_id]
-    conf_residences = entry[CONF_RESIDENCES]
-    conf_devices = entry[CONF_DEVICES]
-    coordinator = entry[DATA_COORDINATOR]
+    entry = config_entry.runtime_data
+    conf_residences = entry.residences
+    conf_devices = entry.devices
+    coordinator = entry.coordinator
     entities: list[LevitonNumberEntity] = []
 
     for residence in coordinator.data.residences:
@@ -100,11 +98,9 @@ async def async_setup_entry(
                             entity_description=description,
                         )
                         for description in NUMBER_DESCRIPTIONS
-                        if all(
-                            [
-                                hasattr(device, description.key),
-                                description.is_supported(device),
-                            ]
+                        if (
+                            hasattr(device, description.key)
+                            and description.is_supported(device)
                         )
                     )
 
@@ -117,6 +113,7 @@ class LevitonNumberEntity(NumberEntity, LevitonEntity):
     entity_description: LevitonNumberEntityDescription
 
     @property
+    @override
     def native_min_value(self) -> float:
         """Return the minimum value."""
         if self.device is not None and self.device.is_fan:
@@ -124,6 +121,7 @@ class LevitonNumberEntity(NumberEntity, LevitonEntity):
         return self.entity_description.native_min_value
 
     @property
+    @override
     def native_step(self) -> float | None:
         """Return the increment/decrement step."""
         if self.device is not None and self.device.is_fan:
@@ -131,14 +129,17 @@ class LevitonNumberEntity(NumberEntity, LevitonEntity):
         return self.entity_description.native_step
 
     @property
+    @override
     def native_value(self) -> float | None:
         """Return the value reported by the number."""
-        return getattr(self.device, self.entity_description.key)
+        return cast(float | None, getattr(self.device, self.entity_description.key))
 
+    @override
     def set_native_value(self, value: float) -> None:
         """Set new value."""
         setattr(self.device, self.entity_description.key, value)
 
+    @override
     async def async_set_native_value(self, value: float) -> None:
         """Set new value."""
         await super().async_set_native_value(value)

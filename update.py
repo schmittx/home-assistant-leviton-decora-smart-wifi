@@ -1,7 +1,7 @@
 """Support for Leviton Decora Smart Wi-Fi update entities."""
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, override
 
 from homeassistant.components.update import (
     UpdateDeviceClass,
@@ -9,12 +9,11 @@ from homeassistant.components.update import (
     UpdateEntityDescription,
     UpdateEntityFeature,
 )
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CONF_DEVICES, CONF_RESIDENCES, DATA_COORDINATOR, DOMAIN
+from . import LevitonConfigEntry
 from .entity import LevitonEntity
 
 
@@ -28,14 +27,14 @@ class LevitonUpdateEntityDescription(UpdateEntityDescription):
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: LevitonConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up an Leviton Decora Smart Wi-Fi update entity based on a config entry."""
-    entry = hass.data[DOMAIN][config_entry.entry_id]
-    conf_residences = entry[CONF_RESIDENCES]
-    conf_devices = entry[CONF_DEVICES]
-    coordinator = entry[DATA_COORDINATOR]
+    entry = config_entry.runtime_data
+    conf_residences = entry.residences
+    conf_devices = entry.devices
+    coordinator = entry.coordinator
     entities: list[LevitonUpdateEntity] = []
 
     for residence in coordinator.data.residences:
@@ -64,6 +63,7 @@ class LevitonUpdateEntity(UpdateEntity, LevitonEntity):
     entity_description: LevitonUpdateEntityDescription
 
     @property
+    @override
     def installed_version(self) -> str | None:
         """Version installed and in use."""
         if self.device is not None:
@@ -71,6 +71,7 @@ class LevitonUpdateEntity(UpdateEntity, LevitonEntity):
         return None
 
     @property
+    @override
     def latest_version(self) -> str | None:
         """Latest version available for install."""
         if self.device is not None:
@@ -78,6 +79,7 @@ class LevitonUpdateEntity(UpdateEntity, LevitonEntity):
         return None
 
     @property
+    @override
     def release_summary(self) -> str | None:
         """Summary of the release notes or changelog.
 
@@ -90,6 +92,7 @@ class LevitonUpdateEntity(UpdateEntity, LevitonEntity):
             )
         return None
 
+    @override
     def release_notes(self) -> str | None:
         """Return full release notes.
 
@@ -99,6 +102,7 @@ class LevitonUpdateEntity(UpdateEntity, LevitonEntity):
         return self.release_summary
 
     @property
+    @override
     def release_url(self) -> str | None:
         """URL to the full release notes of the latest version available."""
         if self.firmware is not None:
@@ -106,10 +110,12 @@ class LevitonUpdateEntity(UpdateEntity, LevitonEntity):
         return None
 
     @property
+    @override
     def supported_features(self) -> UpdateEntityFeature:
         """Flag supported features."""
         return UpdateEntityFeature.INSTALL
 
+    @override
     def install(self, version: str | None, backup: bool, **kwargs: Any) -> None:
         """Install an update.
 

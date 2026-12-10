@@ -1,6 +1,6 @@
 {
 	"name": "Leviton Decora Smart Wi-Fi",
-	"content_in_root": true,
-	"homeassistant": "2026.12.0",
-	"render_readme": true
+    "content_in_root": true,
+    "homeassistant": "2026.12.0",
+    "render_readme": true
 }

@@ -1,13 +1,14 @@
 """Adds config flow for Leviton Decora Smart Wi-Fi integration."""
 
-import logging
 from collections.abc import Mapping
+import logging
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast, override
 
 import probatio
 
 from homeassistant import config_entries
+from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.const import (
     CONF_CODE,
     CONF_EMAIL,
@@ -39,7 +40,6 @@ from .const import (
     CONF_RESIDENCES,
     CONF_SAVE_RESPONSES,
     CONF_TIMEOUT,
-    DATA_API,
     DEFAULT_SAVE_RESPONSES,
     DOMAIN,
     ScanInterval,
@@ -64,9 +64,9 @@ class LevitonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @property
     def config_title(self) -> str:
         """Return the config title."""
-        return self.user_input[CONF_NAME]
+        return cast(str, self.user_input[CONF_NAME])
 
-    async def async_finish_login(self, errors):
+    async def async_finish_login(self, errors: dict[str, str]) -> ConfigFlowResult:
         """Async finish login."""
         await self.async_set_unique_id(self.api.user_id)
 
@@ -101,9 +101,12 @@ class LevitonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return await self.async_step_residences()
 
-    async def async_step_user(self, user_input=None):
+    @override
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Async step user."""
-        errors = {}
+        errors: dict[str, str] = {}
 
         if user_input is not None:
             self.user_input[CONF_EMAIL] = user_input[CONF_EMAIL]
@@ -143,9 +146,11 @@ class LevitonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def async_step_authenticate(self, user_input=None):
+    async def async_step_authenticate(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Async step authenticate."""
-        errors = {}
+        errors: dict[str, str] = {}
 
         if user_input is not None:
             self.user_input[CONF_CODE] = user_input[CONF_CODE]
@@ -178,14 +183,18 @@ class LevitonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def async_step_reauth(self, entry_data: Mapping[str, Any]):
-        """Start reauthentication after the stored login is rejected."""
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        """Async step reauth."""
         self.user_input[CONF_EMAIL] = entry_data[CONF_EMAIL]
         return await self.async_step_reauth_confirm()
 
-    async def async_step_reauth_confirm(self, user_input=None):
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Async step reauth confirm."""
-        errors = {}
+        errors: dict[str, str] = {}
 
         if user_input is not None:
             self.user_input[CONF_PASSWORD] = user_input[CONF_PASSWORD]
@@ -221,9 +230,11 @@ class LevitonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def async_step_residences(self, user_input=None):
+    async def async_step_residences(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Async step residences."""
-        errors = {}
+        errors: dict[str, str] = {}
 
         if user_input is not None:
             self.user_input[CONF_RESIDENCES] = []
@@ -260,9 +271,11 @@ class LevitonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def async_step_devices(self, user_input=None):
+    async def async_step_devices(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Async step devices."""
-        errors = {}
+        errors: dict[str, str] = {}
 
         if user_input is not None:
             if not self.user_input.get(CONF_DEVICES):
@@ -313,7 +326,9 @@ class LevitonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def async_step_advanced(self, user_input=None):
+    async def async_step_advanced(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Handle a flow initialized by the user."""
         if user_input is not None:
             self.user_input[CONF_SAVE_RESPONSES] = user_input[CONF_SAVE_RESPONSES]
@@ -357,6 +372,7 @@ class LevitonConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     @callback
+    @override
     def async_get_options_flow(
         config_entry: config_entries.ConfigEntry,
     ) -> config_entries.OptionsFlow:
@@ -384,16 +400,20 @@ class LevitonOptionsFlowHandler(config_entries.OptionsFlow):
         """Return the options from a config entry."""
         return self.config_entry.options
 
-    async def async_step_init(self, errors):
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Manage the options."""
-        self.api = self.hass.data[DOMAIN][self.config_entry.entry_id][DATA_API]
+        self.api = self.config_entry.runtime_data.api
         try:
             self.response = await self.hass.async_add_executor_job(self.api.update)
         except LevitonException:
-            errors["base"] = "update_failed"
+            return self.async_abort(reason="update_failed")
         return await self.async_step_residences()
 
-    async def async_step_residences(self, user_input=None):
+    async def async_step_residences(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Handle a flow initialized by the user."""
         if user_input is not None:
             self.user_input[CONF_RESIDENCES] = [
@@ -431,7 +451,9 @@ class LevitonOptionsFlowHandler(config_entries.OptionsFlow):
             ),
         )
 
-    async def async_step_devices(self, user_input=None):
+    async def async_step_devices(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Handle a flow initialized by the user."""
         if user_input is not None:
             target_residence = self.user_input[CONF_RESIDENCES][self.index]
@@ -458,7 +480,8 @@ class LevitonOptionsFlowHandler(config_entries.OptionsFlow):
                 conf_devices = [
                     device.name
                     for device in residence.devices
-                    if device.id
+                    if device.name
+                    and device.id
                     in self.options.get(CONF_DEVICES, self.data[CONF_DEVICES])
                 ]
                 device_names = [
@@ -486,7 +509,9 @@ class LevitonOptionsFlowHandler(config_entries.OptionsFlow):
             description_placeholders={"residence_name": residence.name_location},
         )
 
-    async def async_step_advanced(self, user_input=None):
+    async def async_step_advanced(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Handle a flow initialized by the user."""
         if user_input is not None:
             self.user_input[CONF_SAVE_RESPONSES] = user_input[CONF_SAVE_RESPONSES]

@@ -1,18 +1,17 @@
 """Support for Leviton Decora Smart Wi-Fi fan entities."""
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, override
 
 from homeassistant.components.fan import (
     FanEntity,
     FanEntityDescription,
     FanEntityFeature,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CONF_DEVICES, CONF_RESIDENCES, DATA_COORDINATOR, DOMAIN
+from . import LevitonConfigEntry
 from .entity import LevitonEntity
 
 
@@ -23,14 +22,14 @@ class LevitonFanEntityDescription(FanEntityDescription):
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: LevitonConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up a Leviton Decora Smart Wi-Fi fan entity based on a config entry."""
-    entry = hass.data[DOMAIN][config_entry.entry_id]
-    conf_residences = entry[CONF_RESIDENCES]
-    conf_devices = entry[CONF_DEVICES]
-    coordinator = entry[DATA_COORDINATOR]
+    entry = config_entry.runtime_data
+    conf_residences = entry.residences
+    conf_devices = entry.devices
+    coordinator = entry.coordinator
     entities: list[LevitonFanEntity] = []
 
     for residence in coordinator.data.residences:
@@ -47,12 +46,7 @@ async def async_setup_entry(
                     ),
                 )
                 for device in residence.devices
-                if all(
-                    [
-                        device.id in conf_devices,
-                        device.is_fan,
-                    ]
-                )
+                if (device.id in conf_devices and device.is_fan)
             )
 
     async_add_entities(entities)
@@ -64,11 +58,13 @@ class LevitonFanEntity(FanEntity, LevitonEntity):
     entity_description: LevitonFanEntityDescription
 
     @property
+    @override
     def is_on(self) -> bool:
         """Return True if entity is on."""
         return self.device is not None and self.device.is_on
 
     @property
+    @override
     def percentage(self) -> int | None:
         """Return the current speed percentage."""
         if self.device is not None:
@@ -76,6 +72,7 @@ class LevitonFanEntity(FanEntity, LevitonEntity):
         return None
 
     @property
+    @override
     def speed_count(self) -> int:
         """Return the number of speeds the fan supports."""
         if (
@@ -87,6 +84,7 @@ class LevitonFanEntity(FanEntity, LevitonEntity):
         return 100
 
     @property
+    @override
     def supported_features(self) -> FanEntityFeature:
         """Flag supported features."""
         supported_features = FanEntityFeature.TURN_OFF | FanEntityFeature.TURN_ON
@@ -94,6 +92,7 @@ class LevitonFanEntity(FanEntity, LevitonEntity):
             supported_features = supported_features | FanEntityFeature.SET_SPEED
         return supported_features
 
+    @override
     def turn_on(
         self,
         percentage: int | None = None,
@@ -104,6 +103,7 @@ class LevitonFanEntity(FanEntity, LevitonEntity):
         if self.device is not None:
             self.device.turn_on()
 
+    @override
     async def async_turn_on(
         self,
         percentage: int | None = None,
@@ -114,21 +114,25 @@ class LevitonFanEntity(FanEntity, LevitonEntity):
         await super().async_turn_on(percentage, preset_mode, **kwargs)
         await self.coordinator.async_request_refresh()
 
+    @override
     def turn_off(self, **kwargs: Any) -> None:
         """Turn the entity off."""
         if self.device is not None:
             self.device.turn_off()
 
+    @override
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the entity off."""
         await super().async_turn_off(**kwargs)
         await self.coordinator.async_request_refresh()
 
+    @override
     def set_percentage(self, percentage: int) -> None:
         """Set the speed of the fan, as a percentage."""
         if self.device is not None:
             self.device.set_speed(percentage)
 
+    @override
     async def async_set_percentage(self, percentage: int) -> None:
         """Set the speed percentage of the fan."""
         await super().async_set_percentage(percentage)

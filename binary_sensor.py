@@ -2,18 +2,17 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast, override
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CONF_DEVICES, CONF_RESIDENCES, DATA_COORDINATOR, DOMAIN
+from . import LevitonConfigEntry
 from .entity import LevitonEntity
 
 
@@ -41,14 +40,14 @@ BINARY_SENSOR_DESCRIPTIONS: list[LevitonBinarySensorEntityDescription] = [
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: LevitonConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up a Leviton Decora Smart Wi-Fi binary sensor entity based on a config entry."""
-    entry = hass.data[DOMAIN][config_entry.entry_id]
-    conf_residences = entry[CONF_RESIDENCES]
-    conf_devices = entry[CONF_DEVICES]
-    coordinator = entry[DATA_COORDINATOR]
+    entry = config_entry.runtime_data
+    conf_residences = entry.residences
+    conf_devices = entry.devices
+    coordinator = entry.coordinator
     entities: list[LevitonBinarySensorEntity] = []
 
     for residence in coordinator.data.residences:
@@ -64,11 +63,9 @@ async def async_setup_entry(
                             entity_description=description,
                         )
                         for description in BINARY_SENSOR_DESCRIPTIONS
-                        if all(
-                            [
-                                hasattr(device, description.key),
-                                description.is_supported(device),
-                            ]
+                        if (
+                            hasattr(device, description.key)
+                            and description.is_supported(device)
                         )
                     )
 
@@ -81,6 +78,7 @@ class LevitonBinarySensorEntity(BinarySensorEntity, LevitonEntity):
     entity_description: LevitonBinarySensorEntityDescription
 
     @property
+    @override
     def is_on(self) -> bool | None:
         """Return true if the binary sensor is on."""
-        return getattr(self.device, self.entity_description.key)
+        return cast(bool | None, getattr(self.device, self.entity_description.key))

@@ -9,18 +9,12 @@ CONF_TIMEOUT: str = "timeout"
 
 CONFIGURATION_URL: str = "https://my.leviton.com/home"
 
-DATA_API: str = "api"
-DATA_COORDINATOR: str = "coordinator"
-DATA_WEBSOCKET: str = "websocket"
-
 CONF_LOGIN_RESPONSE: str = "login_response"
 
 DOMAIN: str = "leviton_decora_smart_wifi"
 
 EVENT_NOTIFICATION: str = f"{DOMAIN}_event"
 UPDATE_NOTIFICATION: str = f"{DOMAIN}_update"
-
-UNDO_UPDATE_LISTENER: str = "undo_update_listener"
 
 DEFAULT_SAVE_LOCATION: str = f"/config/custom_components/{DOMAIN}/api/responses"
 DEFAULT_SAVE_RESPONSES: bool = False

@@ -1,15 +1,14 @@
 """Base class for Leviton Decora Smart Wi-Fi entities."""
 
-from typing import Any
+from typing import Any, override
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import EntityDescription
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import LevitonDataUpdateCoordinator
+from . import LevitonConfigEntry, LevitonDataUpdateCoordinator
 from .api.activity import Activity as LevitonActivity
 from .api.button import Button as LevitonButton
 from .api.device import Device as LevitonDevice
@@ -35,7 +34,7 @@ class LevitonEntity(CoordinatorEntity[LevitonDataUpdateCoordinator]):
     def __init__(
         self,
         coordinator: LevitonDataUpdateCoordinator,
-        config_entry: ConfigEntry,
+        config_entry: LevitonConfigEntry,
         residence_id: int,
         activity_id: int | None = None,
         schedule_id: int | None = None,
@@ -153,19 +152,16 @@ class LevitonEntity(CoordinatorEntity[LevitonDataUpdateCoordinator]):
         return self.residence
 
     @property
+    @override
     def available(self) -> bool:
         """Return True if entity is available."""
         available = super().available
         if self.device:
-            return all(
-                [
-                    available,
-                    self.device.is_connected,
-                ]
-            )
+            return bool(available and self.device.is_connected)
         return available
 
     @property
+    @override
     def device_info(self) -> dr.DeviceInfo | None:
         """Return device specific attributes.
 
@@ -199,6 +195,7 @@ class LevitonEntity(CoordinatorEntity[LevitonDataUpdateCoordinator]):
         return None
 
     @property
+    @override
     def name(self) -> str | None:
         """Return the name of the entity."""
         if self.activity:
@@ -211,13 +208,13 @@ class LevitonEntity(CoordinatorEntity[LevitonDataUpdateCoordinator]):
             return f"{self.button.text}"
         return (
             self.entity_description.name
-            if self.entity_description and isinstance(self.entity_description.name, str)
+            if isinstance(self.entity_description.name, str)
             else None
         )
 
-    def _generate_unique_id(self) -> str | int | None:
+    def _generate_unique_id(self) -> str:
         """Generate a unique ID."""
-        unique_id = self.residence_id
+        unique_id = str(self.residence_id)
         if self.device:
             unique_id = self.device.mac or f"{self.residence_id}-{self.device_id}"
         if self.activity_id:
@@ -232,6 +229,7 @@ class LevitonEntity(CoordinatorEntity[LevitonDataUpdateCoordinator]):
             return f"{unique_id}-{key}"
         return unique_id
 
+    @override
     async def async_added_to_hass(self) -> None:
         """Run when entity about to be added to hass.
 

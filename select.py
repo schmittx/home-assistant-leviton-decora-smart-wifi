@@ -2,15 +2,14 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast, override
 
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CONF_DEVICES, CONF_RESIDENCES, DATA_COORDINATOR, DOMAIN
+from . import LevitonConfigEntry
 from .entity import LevitonEntity
 
 
@@ -130,14 +129,14 @@ SELECT_DESCRIPTIONS: list[LevitonSelectEntityDescription] = [
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: LevitonConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up a Leviton Decora Smart Wi-Fi select entity based on a config entry."""
-    entry = hass.data[DOMAIN][config_entry.entry_id]
-    conf_residences = entry[CONF_RESIDENCES]
-    conf_devices = entry[CONF_DEVICES]
-    coordinator = entry[DATA_COORDINATOR]
+    entry = config_entry.runtime_data
+    conf_residences = entry.residences
+    conf_devices = entry.devices
+    coordinator = entry.coordinator
     entities: list[LevitonSelectEntity] = []
 
     for residence in coordinator.data.residences:
@@ -164,11 +163,9 @@ async def async_setup_entry(
                             entity_description=description,
                         )
                         for description in SELECT_DESCRIPTIONS
-                        if all(
-                            [
-                                hasattr(device, description.key),
-                                description.is_supported(device),
-                            ]
+                        if (
+                            hasattr(device, description.key)
+                            and description.is_supported(device)
                         )
                     )
 
@@ -181,21 +178,27 @@ class LevitonSelectEntity(SelectEntity, LevitonEntity):
     entity_description: LevitonSelectEntityDescription
 
     @property
+    @override
     def options(self) -> list[str]:
         """Return a set of selectable options."""
         if self.entity_description.options_key is not None:
-            return getattr(self.target, self.entity_description.options_key)
+            return cast(
+                list[str], getattr(self.target, self.entity_description.options_key)
+            )
         return []
 
     @property
+    @override
     def current_option(self) -> str | None:
         """Return the selected entity option to represent the entity state."""
-        return getattr(self.target, self.entity_description.key)
+        return cast(str | None, getattr(self.target, self.entity_description.key))
 
+    @override
     def select_option(self, option: str) -> None:
         """Change the selected option."""
         setattr(self.target, self.entity_description.key, option)
 
+    @override
     async def async_select_option(self, option: str) -> None:
         """Change the selected option."""
         await super().async_select_option(option)

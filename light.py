@@ -1,7 +1,7 @@
 """Support for Leviton Decora Smart Wi-Fi light entities."""
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, override
 
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
@@ -9,11 +9,10 @@ from homeassistant.components.light import (
     LightEntity,
     LightEntityDescription,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CONF_DEVICES, CONF_RESIDENCES, DATA_COORDINATOR, DOMAIN
+from . import LevitonConfigEntry
 from .entity import LevitonEntity
 
 
@@ -24,14 +23,14 @@ class LevitonLightEntityDescription(LightEntityDescription):
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: LevitonConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up a Leviton Decora Smart Wi-Fi light entity based on a config entry."""
-    entry = hass.data[DOMAIN][config_entry.entry_id]
-    conf_residences = entry[CONF_RESIDENCES]
-    conf_devices = entry[CONF_DEVICES]
-    coordinator = entry[DATA_COORDINATOR]
+    entry = config_entry.runtime_data
+    conf_residences = entry.residences
+    conf_devices = entry.devices
+    coordinator = entry.coordinator
     entities: list[LevitonLightEntity] = []
 
     for residence in coordinator.data.residences:
@@ -48,12 +47,7 @@ async def async_setup_entry(
                     ),
                 )
                 for device in residence.devices
-                if all(
-                    [
-                        device.id in conf_devices,
-                        device.is_light,
-                    ]
-                )
+                if (device.id in conf_devices and device.is_light)
             )
 
     async_add_entities(entities)
@@ -65,11 +59,13 @@ class LevitonLightEntity(LightEntity, LevitonEntity):
     entity_description: LevitonLightEntityDescription
 
     @property
+    @override
     def is_on(self) -> bool:
         """Return True if entity is on."""
         return self.device is not None and self.device.is_on
 
     @property
+    @override
     def brightness(self) -> int | None:
         """Return the brightness of this light between 0..255."""
         if self.device is not None and self.device.brightness is not None:
@@ -77,6 +73,7 @@ class LevitonLightEntity(LightEntity, LevitonEntity):
         return None
 
     @property
+    @override
     def color_mode(self) -> ColorMode:
         """Return the color mode of the light."""
         if self.device is not None and self.device.can_set_level:
@@ -84,12 +81,14 @@ class LevitonLightEntity(LightEntity, LevitonEntity):
         return ColorMode.ONOFF
 
     @property
+    @override
     def supported_color_modes(self) -> set[ColorMode]:
         """Flag supported color modes."""
         if self.device is not None and self.device.can_set_level:
             return {ColorMode.BRIGHTNESS}
         return {ColorMode.ONOFF}
 
+    @override
     def turn_on(self, **kwargs: Any) -> None:
         """Turn the entity on."""
         if self.device is not None:
@@ -98,16 +97,19 @@ class LevitonLightEntity(LightEntity, LevitonEntity):
             else:
                 self.device.turn_on()
 
+    @override
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the entity on."""
         await super().async_turn_on(**kwargs)
         await self.coordinator.async_request_refresh()
 
+    @override
     def turn_off(self, **kwargs: Any) -> None:
         """Turn the entity off."""
         if self.device is not None:
             self.device.turn_off()
 
+    @override
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the entity off."""
         await super().async_turn_off(**kwargs)

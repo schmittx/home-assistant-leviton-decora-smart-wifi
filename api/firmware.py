@@ -1,12 +1,13 @@
 """Leviton API."""
 
 from .const import FirmwareAppID, ReleaseURL
+from .models import FirmwareData
 
 
 class Firmware:
     """Firmware."""
 
-    def __init__(self, data) -> None:
+    def __init__(self, data: FirmwareData) -> None:
         """Initialize."""
         self.data = data
 

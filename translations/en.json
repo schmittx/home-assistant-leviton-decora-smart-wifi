@@ -86,6 +86,9 @@
                 "description": "Server responses can be saved to a file for debugging and development support.\n\nPolling interval and timeout can be adjusted if errors are encountered.",
                 "title": "Advanced options"
             }
+        },
+        "abort": {
+            "update_failed": "Update failed"
         }
     },
     "entity": {

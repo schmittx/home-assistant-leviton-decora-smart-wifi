@@ -2,19 +2,18 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast, override
 
 from homeassistant.components.switch import (
     SwitchDeviceClass,
     SwitchEntity,
     SwitchEntityDescription,
 )
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CONF_DEVICES, CONF_RESIDENCES, DATA_COORDINATOR, DOMAIN
+from . import LevitonConfigEntry
 from .entity import LevitonEntity
 
 
@@ -79,14 +78,14 @@ SWITCH_DESCRIPTIONS: list[LevitonSwitchEntityDescription] = [
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: LevitonConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up a Leviton Decora Smart Wi-Fi switch entity based on a config entry."""
-    entry = hass.data[DOMAIN][config_entry.entry_id]
-    conf_residences = entry[CONF_RESIDENCES]
-    conf_devices = entry[CONF_DEVICES]
-    coordinator = entry[DATA_COORDINATOR]
+    entry = config_entry.runtime_data
+    conf_residences = entry.residences
+    conf_devices = entry.devices
+    coordinator = entry.coordinator
     entities: list[LevitonSwitchEntity] = []
 
     for residence in coordinator.data.residences:
@@ -117,12 +116,7 @@ async def async_setup_entry(
             )
             for device in residence.devices:
                 if device.id in conf_devices:
-                    if any(
-                        [
-                            device.is_outlet,
-                            device.is_switch,
-                        ]
-                    ):
+                    if device.is_outlet or device.is_switch:
                         entities.append(
                             LevitonSwitchEntity(
                                 coordinator=coordinator,
@@ -145,11 +139,9 @@ async def async_setup_entry(
                             entity_description=description,
                         )
                         for description in SWITCH_DESCRIPTIONS
-                        if all(
-                            [
-                                hasattr(device, description.key),
-                                description.is_supported(device),
-                            ]
+                        if (
+                            hasattr(device, description.key)
+                            and description.is_supported(device)
                         )
                     )
 
@@ -162,7 +154,8 @@ class LevitonSwitchEntity(SwitchEntity, LevitonEntity):
     entity_description: LevitonSwitchEntityDescription
 
     @property
-    def device_class(self) -> SwitchDeviceClass | str | None:
+    @override
+    def device_class(self) -> SwitchDeviceClass | None:
         """Return the class of this device, from component DEVICE_CLASSES."""
         if self.device is not None:
             if self.device.is_outlet:
@@ -171,14 +164,16 @@ class LevitonSwitchEntity(SwitchEntity, LevitonEntity):
         return None
 
     @property
+    @override
     def is_on(self) -> bool:
         """Return True if entity is on."""
         if self.schedule is not None:
             return self.schedule.enabled
         if (key := self.entity_description.key) and key != "switch":
-            return getattr(self.target, key)
+            return cast(bool, getattr(self.target, key))
         return self.device is not None and self.device.is_on
 
+    @override
     def turn_on(self, **kwargs: Any) -> None:
         """Turn the entity on."""
         if self.schedule is not None:
@@ -188,11 +183,13 @@ class LevitonSwitchEntity(SwitchEntity, LevitonEntity):
         elif self.device is not None:
             self.device.turn_on()
 
+    @override
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the entity on."""
         await super().async_turn_on(**kwargs)
         await self.coordinator.async_request_refresh()
 
+    @override
     def turn_off(self, **kwargs: Any) -> None:
         """Turn the entity off."""
         if self.schedule is not None:
@@ -202,6 +199,7 @@ class LevitonSwitchEntity(SwitchEntity, LevitonEntity):
         elif self.device is not None:
             self.device.turn_off()
 
+    @override
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the entity off."""
         await super().async_turn_off(**kwargs)

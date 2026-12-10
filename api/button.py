@@ -1,12 +1,19 @@
 """Leviton API."""
 
 from http import HTTPMethod
+from typing import TYPE_CHECKING
+
+from .models import ActionData, ButtonData, ParameterData
+
+if TYPE_CHECKING:
+    from . import LevitonAPI
+    from .device import Device
 
 
 class Button:
     """Button."""
 
-    def __init__(self, api, device, data) -> None:
+    def __init__(self, api: LevitonAPI, device: Device, data: ButtonData) -> None:
         """Initialize."""
         self.api = api
         self.device = device
@@ -54,7 +61,7 @@ class Button:
 class Action:
     """Action."""
 
-    def __init__(self, api, button, data) -> None:
+    def __init__(self, api: LevitonAPI, button: Button, data: ActionData) -> None:
         """Initialize."""
         self.api = api
         self.button = button
@@ -72,7 +79,7 @@ class Action:
 class Parameter:
     """Parameter."""
 
-    def __init__(self, api, action, data) -> None:
+    def __init__(self, api: LevitonAPI, action: Action, data: ParameterData) -> None:
         """Initialize."""
         self.api = api
         self.action = action

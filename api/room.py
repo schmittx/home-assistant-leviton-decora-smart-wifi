@@ -1,12 +1,19 @@
 """Leviton API."""
 
+from typing import TYPE_CHECKING
+
+from .models import RoomData
 from .scene import Scene
+
+if TYPE_CHECKING:
+    from . import LevitonAPI
+    from .residence import Residence
 
 
 class Room:
     """Room."""
 
-    def __init__(self, api, residence, data) -> None:
+    def __init__(self, api: LevitonAPI, residence: Residence, data: RoomData) -> None:
         """Initialize."""
         self.api = api
         self.residence = residence

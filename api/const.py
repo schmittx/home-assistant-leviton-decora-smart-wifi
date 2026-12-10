@@ -1,12 +1,13 @@
 """Leviton API."""
 
 from enum import IntEnum, StrEnum
+from typing import Final, TypedDict
 
 API_ENDPOINT = "https://my.leviton.com/api"
 
-DEVICE_MODEL = "model"
-DEVICE_TYPE = "type"
-DEVICE_GENERATION = "generation"
+DEVICE_MODEL: Final = "model"
+DEVICE_TYPE: Final = "type"
+DEVICE_GENERATION: Final = "generation"
 
 
 class LoginResult(StrEnum):
@@ -201,7 +202,15 @@ class TimePeriod(StrEnum):
     UNKNOWN = "unknown"
 
 
-SUPPORTED_DEVICES = [
+class SupportedDevice(TypedDict):
+    """Supported device."""
+
+    model: str
+    type: list[DeviceType]
+    generation: DeviceGeneration
+
+
+SUPPORTED_DEVICES: list[SupportedDevice] = [
     {
         DEVICE_MODEL: "D215O",
         DEVICE_TYPE: [DeviceType.OUTLET],

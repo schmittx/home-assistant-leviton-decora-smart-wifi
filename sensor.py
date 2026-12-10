@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any
+from typing import Any, cast, override
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -11,15 +11,13 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import SIGNAL_STRENGTH_DECIBELS_MILLIWATT
+from homeassistant.const import SIGNAL_STRENGTH_DECIBELS_MILLIWATT, EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
+from . import LevitonConfigEntry
 from .api.const import GFCIStatus
-from .const import CONF_DEVICES, CONF_RESIDENCES, DATA_COORDINATOR, DOMAIN
 from .entity import LevitonEntity
 
 
@@ -59,6 +57,12 @@ SENSOR_DESCRIPTIONS: list[LevitonSensorEntityDescription] = [
         icon="mdi:ip",
     ),
     LevitonSensorEntityDescription(
+        key="matter_manual_code",
+        name="Matter Pairing Code",
+        icon="mdi:qrcode",
+        is_supported=lambda device: device.is_matter_capable,
+    ),
+    LevitonSensorEntityDescription(
         key="signal_strength",
         name="Signal Strength",
         device_class=SensorDeviceClass.SIGNAL_STRENGTH,
@@ -71,14 +75,14 @@ SENSOR_DESCRIPTIONS: list[LevitonSensorEntityDescription] = [
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: LevitonConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up a Leviton Decora Smart Wi-Fi sensor entity based on a config entry."""
-    entry = hass.data[DOMAIN][config_entry.entry_id]
-    conf_residences = entry[CONF_RESIDENCES]
-    conf_devices = entry[CONF_DEVICES]
-    coordinator = entry[DATA_COORDINATOR]
+    entry = config_entry.runtime_data
+    conf_residences = entry.residences
+    conf_devices = entry.devices
+    coordinator = entry.coordinator
     entities: list[LevitonSensorEntity] = []
 
     for residence in coordinator.data.residences:
@@ -105,11 +109,9 @@ async def async_setup_entry(
                             entity_description=description,
                         )
                         for description in SENSOR_DESCRIPTIONS
-                        if all(
-                            [
-                                hasattr(device, description.key),
-                                description.is_supported(device),
-                            ]
+                        if (
+                            hasattr(device, description.key)
+                            and description.is_supported(device)
                         )
                     )
 
@@ -122,6 +124,10 @@ class LevitonSensorEntity(SensorEntity, LevitonEntity):
     entity_description: LevitonSensorEntityDescription
 
     @property
+    @override
     def native_value(self) -> StateType | date | datetime:
         """Return the value reported by the sensor."""
-        return getattr(self.target, self.entity_description.key)
+        return cast(
+            StateType | date | datetime,
+            getattr(self.target, self.entity_description.key),
+        )
