@@ -4,10 +4,10 @@ from dataclasses import dataclass
 from typing import Any, override
 
 from homeassistant.components.light import (
-    ATTR_BRIGHTNESS,
     ColorMode,
     LightEntity,
     LightEntityDescription,
+    LightServiceArgument,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -92,8 +92,10 @@ class LevitonLightEntity(LightEntity, LevitonEntity):
     def turn_on(self, **kwargs: Any) -> None:
         """Turn the entity on."""
         if self.device is not None:
-            if ATTR_BRIGHTNESS in kwargs:
-                self.device.set_brightness(int(kwargs[ATTR_BRIGHTNESS] * 100 / 255))
+            if LightServiceArgument.BRIGHTNESS in kwargs:
+                self.device.set_brightness(
+                    int(kwargs[LightServiceArgument.BRIGHTNESS] * 100 / 255)
+                )
             else:
                 self.device.turn_on()
 
