@@ -319,44 +319,60 @@ class LevitonAPI:
         )
         if not permissions or not isinstance(permissions, list):
             return data
+        # A permission is granted either on a residential account or, for a
+        # person invited straight to a residence, on the residence itself with
+        # residentialAccountId set to null. Requesting the residences of a null
+        # account answers 403, so each kind needs its own endpoint.
+        residences: list[dict] = []
         for permission in permissions:
+            residence_id = permission["residenceId"]
             residential_account_id = permission["residentialAccountId"]
-            residences = self.call(
-                method=HTTPMethod.GET,
-                url=f"residentialaccounts/{residential_account_id}/residences",
-            )
-            if not residences or not isinstance(residences, list):
+            if residential_account_id:
+                _residences = self.call(
+                    method=HTTPMethod.GET,
+                    url=f"residentialaccounts/{residential_account_id}/residences",
+                )
+                if _residences and isinstance(_residences, list):
+                    residences.extend(
+                        _residence
+                        for _residence in _residences
+                        if _residence and isinstance(_residence, dict)
+                    )
+            elif residence_id:
+                _residence = self.call(
+                    method=HTTPMethod.GET,
+                    url=f"residences/{residence_id}",
+                )
+                if _residence and isinstance(_residence, dict):
+                    residences.append(_residence)
+
+        residences_processed: set[int] = set()
+        for residence in residences:
+            residence_id = residence["id"]
+            if residence_id in residences_processed:
                 continue
-            for residence in residences:
-                if not residence or not isinstance(residence, dict):
-                    continue
-                residence_id = residence["id"]
-                if (
-                    target_residences is not None
-                    and residence_id not in target_residences
-                ):
-                    continue
-                residence["activities"] = self.call(
-                    method=HTTPMethod.GET,
-                    url=f"residences/{residence_id}/residentialactivities",
-                )
-                residence["devices"] = self.call(
-                    method=HTTPMethod.GET,
-                    url=f"residences/{residence_id}/iotswitches",
-                    headers={"filter": json.dumps(obj={"include": ["iotButtons"]})},
-                )
-                residence["rooms"] = self.call(
-                    method=HTTPMethod.GET,
-                    url=f"residences/{residence_id}/residentialrooms",
-                    headers={
-                        "filter": json.dumps(obj={"include": ["residentialScenes"]})
-                    },
-                )
-                residence["schedules"] = self.call(
-                    method=HTTPMethod.GET,
-                    url=f"residences/{residence_id}/residentialschedules",
-                )
-                data.append(Residence(self, cast(ResidenceData, residence)))
+            residences_processed.add(residence_id)
+            if target_residences is not None and residence_id not in target_residences:
+                continue
+            residence["activities"] = self.call(
+                method=HTTPMethod.GET,
+                url=f"residences/{residence_id}/residentialactivities",
+            )
+            residence["devices"] = self.call(
+                method=HTTPMethod.GET,
+                url=f"residences/{residence_id}/iotswitches",
+                headers={"filter": json.dumps(obj={"include": ["iotButtons"]})},
+            )
+            residence["rooms"] = self.call(
+                method=HTTPMethod.GET,
+                url=f"residences/{residence_id}/residentialrooms",
+                headers={"filter": json.dumps(obj={"include": ["residentialScenes"]})},
+            )
+            residence["schedules"] = self.call(
+                method=HTTPMethod.GET,
+                url=f"residences/{residence_id}/residentialschedules",
+            )
+            data.append(Residence(self, cast(ResidenceData, residence)))
         return data
 
     def get_firmware(self, residences: list[Residence]) -> dict[str, Firmware]:
